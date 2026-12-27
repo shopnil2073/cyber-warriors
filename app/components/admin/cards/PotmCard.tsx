@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { removeBackground } from "../../../lib/bgRemoval";
+import { PlayerFill, type FilledPlayer } from "./legacy";
 
 export default function PotmCard() {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -23,6 +24,11 @@ export default function PotmCard() {
   const [borderColor, setBorderColor] = useState("#FFFFFF");
   const [brightness, setBrightness] = useState(100);
   const [tolerance, setTolerance] = useState(45); // Fallback (color based) background removal sensitivity
+
+  const fillFromPlayer = (pl: FilledPlayer) => {
+    setPlayerName(pl.name);
+    if (pl.cutout) { setPlayerImage(pl.cutout); setPos({ x: 0, y: 0 }); setScale(1); setUsedFallback(false); }
+  };
 
   // FALLBACK: AI kaj na korle ager color-based background cleaner (tolerance diye)
   const processImageWithTolerance = async (file: File, tol: number): Promise<string> => {
@@ -200,6 +206,7 @@ export default function PotmCard() {
         <h3 className="text-xs font-black text-[#D4AF37] uppercase tracking-widest border-b border-[#23293A] pb-2 flex items-center gap-2">
           <span>🌟</span> PLAYER OF THE MONTH INPUTS
         </h3>
+        <PlayerFill onFill={fillFromPlayer} />
 
         <div className="space-y-4">
           <div>

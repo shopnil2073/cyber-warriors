@@ -3,9 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { removeBackground } from "../../../lib/bgRemoval";
-import { supabase } from "../../../lib/supabase";
-import { fetchMatchCards } from "../../../lib/tournament/queries";
-import { categoryLabel, type MatchCard } from "../../../lib/tournament/types";
+import { loadMotmMatches, cutoutFromUrl, type MatchCard } from "./legacy";
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -33,7 +31,7 @@ export default function MotmMatchCard() {
   const [borderColor, setBorderColor] = useState("#FFFFFF");
 
   useEffect(() => {
-    void fetchMatchCards(supabase, { status: ["completed"], sort: "latest", limit: 60 }).then(setMatches);
+    void loadMotmMatches().then(setMatches);
   }, []);
 
   const m = matches.find((x) => x.id === matchId) ?? null;
@@ -44,7 +42,10 @@ export default function MotmMatchCard() {
     // Match theke MOTM er naam auto bose jay (chaile bodlano jay)
     setPlayerName(found?.motm_name ?? "");
     // MOTM er profile photo auto nao (jodi thake), noile upload korte hobe
-    if (found?.motm_avatar && found.motm_avatar !== "/logo.jpg") setImage(found.motm_avatar);
+    if (found?.motm_avatar) {
+      setBusy(true);
+      void cutoutFromUrl(found.motm_avatar).then((d) => { if (d) setImage(d); }).finally(() => setBusy(false));
+    }
   }
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -160,11 +161,11 @@ export default function MotmMatchCard() {
 
             <div className="absolute left-5 top-5 flex items-center gap-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.jpg" alt="" className="h-11 w-11 rounded-full border border-[#D4AF37] object-cover" />
+              <img src="/brand/logo-dark.jpg" alt="" className="h-11 w-11 rounded-full border border-[#D4AF37] bg-black object-contain" />
               <div className="text-[10px] font-black uppercase leading-tight tracking-[0.2em] text-[#D4AF37]">Cyber<br />Warriors</div>
             </div>
             <div className="absolute right-5 top-6 text-right text-[10px] font-black uppercase tracking-widest text-gray-300">
-              {m ? `${categoryLabel(m.category)} · ${m.stage}` : "Match"}
+              {m ? `${m.category} · ${m.stage}` : "Match"}
             </div>
 
             <div className="absolute inset-x-0 top-[70px] text-center">

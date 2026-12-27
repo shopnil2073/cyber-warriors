@@ -1,214 +1,127 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
+import React from "react";
 import Link from "next/link";
-import Image from "next/image";
-import { useTheme } from "next-themes";
-import { getStoredTicker } from "../utils/tournamentStore";
-import { supabase } from "./lib/supabase";
-import HomeLive from "./components/home/HomeLive";
+import { supabasePublic } from "./lib/cw/public";
+import HeroSlider from "./components/landing/HeroSlider";
+import NewsCarousel from "./components/landing/NewsCarousel";
+import CountUp from "./components/landing/CountUp";
+import MatchCard from "./components/matches/MatchCard";
+import Avatar from "./components/ui/Avatar";
+import { EmptyState, SectionTitle } from "./components/ui/Section";
 
-export default function Home() {
-  const taglineText = "Driven by Passion. Defined by Glory.";
-  const [displayText, setDisplayText] = useState("");
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [ticker, setTicker] = useState("🔥 CYBER WARRIORS SOLO CHAMPIONSHIP SEASON 1 FIXTURES ARE NOW LIVE!");
-  const [mounted, setMounted] = useState(false);
+export const revalidate = 60;
 
-  // Dynamic Cloud News State (Latest 20 published real news)
-  const [cloudNews, setCloudNews] = useState<any[]>([]);
-  const [loadingNews, setLoadingNews] = useState<boolean>(true);
+export default async function HomePage() {
+  const sb = supabasePublic();
+  const [slides, news, top, scorers, upcoming, players, tournaments, played] = await Promise.all([
+    sb.from("hero_slides").select("id,image_path,title,subtitle,link_url").eq("is_enabled", true).order("sort_order").order("created_at"),
+    sb.from("news_articles").select("slug,title,summary,cover_path,published_at,news_categories(name)")
+      .in("status", ["published", "scheduled"]).order("published_at", { ascending: false, nullsFirst: false }).limit(12),
+    sb.from("ranking_view").select("*").gt("matches", 0).order("rank_rating").limit(10),
+    sb.from("ranking_view").select("*").gt("goals", 0).order("rank_goals").limit(5),
+    sb.from("fixtures_view").select("*").in("status", ["scheduled", "live"]).not("scheduled_at", "is", null)
+      .order("scheduled_at").limit(6),
+    sb.from("ranking_view").select("player_id", { count: "exact", head: true }),
+    sb.from("tournaments").select("id", { count: "exact", head: true }).neq("status", "archived"),
+    sb.from("fixtures_view").select("match_id", { count: "exact", head: true }).eq("status", "completed"),
+  ]);
 
-
-  const { theme, resolvedTheme } = useTheme();
-
-  useEffect(() => {
-    setMounted(true);
-    loadPublishedNewsFromDatabase();
-  }, []);
-
-  const loadPublishedNewsFromDatabase = async () => {
-    try {
-      setLoadingNews(true);
-      const { data, error } = await supabase
-        .from("news_articles")
-        .select("id, title, slug, category, author_name, image_url, published_at, status")
-        .eq("status", "published")
-        .order("published_at", { ascending: false })
-        .limit(20);
-
-      if (!error && data) {
-        setCloudNews(data);
-      }
-    } catch (err) {
-      console.error("Error loading published news:", err);
-    } finally {
-      setLoadingNews(false);
-    }
-  };
-
-  const isDark = mounted && (theme === "dark" || resolvedTheme === "dark");
-
-  useEffect(() => {
-    const activeTicker = getStoredTicker();
-    if (activeTicker) setTicker(activeTicker);
-  }, []);
-
-  useEffect(() => {
-    const handleTyping = () => {
-      if (!isDeleting) {
-        if (displayText.length < taglineText.length) {
-          setDisplayText(taglineText.slice(0, displayText.length + 1));
-        } else {
-          setTimeout(() => setIsDeleting(true), 2000);
-        }
-      } else {
-        if (displayText.length > 0) {
-          setDisplayText(taglineText.slice(0, displayText.length - 1));
-        } else {
-          setIsDeleting(false);
-        }
-      }
-    };
-
-    const timer = setTimeout(handleTyping, isDeleting ? 40 : 80);
-    return () => clearTimeout(timer);
-  }, [displayText, isDeleting]);
+  const newsItems = (news.data ?? []).map((a: any) => ({
+    slug: a.slug, title: a.title, summary: a.summary, cover_path: a.cover_path, published_at: a.published_at,
+    category: Array.isArray(a.news_categories) ? a.news_categories[0]?.name ?? null : a.news_categories?.name ?? null,
+  }));
+  const ranked = top.data ?? [];
+  const podium = ranked.slice(0, 3);
+  const rest = ranked.slice(3);
+  // desktop order: 2nd, 1st, 3rd
+  const podiumOrder = [1, 0, 2].filter((k) => podium[k]);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] transition-colors duration-300 selection:bg-[#D4AF37] selection:text-black font-sans">
-      
-      {/* Ticker */}
-      <div className="bg-[var(--bg-card)] border-b border-[var(--border-color)] py-1.5 px-4 transition-colors">
-        <div className="flex items-center gap-3 max-w-7xl mx-auto">
-          <span className="bg-gradient-to-r from-[#AA7C11] to-[#D4AF37] text-black text-[10px] font-black px-2 py-0.5 rounded tracking-widest uppercase animate-pulse shrink-0">
-            HOT NEWS
-          </span>
-          <p className="text-xs text-[var(--text-muted)] font-medium truncate">
-            {ticker}
-          </p>
-        </div>
+    <div className="space-y-12 pb-12">
+      <HeroSlider slides={slides.data ?? []} />
+
+      <div className="mx-auto grid max-w-6xl grid-cols-3 gap-3 px-4">
+        <CountUp value={players.count ?? 0} label="Players" />
+        <CountUp value={tournaments.count ?? 0} label="Tournaments" />
+        <CountUp value={played.count ?? 0} label="Matches played" />
       </div>
 
-      {/* Hero Section */}
-      <section className="relative min-h-[60vh] flex items-center justify-center text-center px-4 overflow-hidden border-b border-[var(--border-color)] transition-colors">
-        <div className="absolute inset-0 bg-[radial-gradient(#23293A_1px,transparent_1px)] [background-size:24px_24px] opacity-20 pointer-events-none" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[450px] h-[450px] bg-[#D4AF37]/10 rounded-full blur-[120px] pointer-events-none" />
+      {newsItems.length > 0 && (
+        <section className="mx-auto max-w-6xl px-4">
+          <SectionTitle title="HQ News" href="/news" />
+          <NewsCarousel items={newsItems} />
+        </section>
+      )}
 
-        <div className="max-w-4xl mx-auto relative z-10 py-6">
-          <div className="flex justify-center mb-2">
-            <div className="relative w-64 h-64 md:w-80 md:h-80 p-2 flex items-center justify-center drop-shadow-[0_0_25px_rgba(212,175,55,0.4)] transition-all duration-300">
-              <img
-                src={isDark ? "/logo.jpg" : "/logo-light.jpg"}
-                alt="Cyber Warriors Banner Logo"
-                className="w-full h-full object-contain transition-all duration-300"
-              />
+      <section className="mx-auto max-w-6xl px-4">
+        <SectionTitle title="Top Players" href="/ranking" cta="Full ranking" />
+        {podium.length === 0 ? (
+          <EmptyState text="Rankings appear after the first approved match result." />
+        ) : (
+          <>
+            <div className="grid gap-3 md:grid-cols-3 md:items-end">
+              {podiumOrder.map((k) => {
+                const p: any = podium[k];
+                const first = k === 0;
+                return (
+                  <Link key={p.player_id} href={`/players/${p.player_code}`}
+                    className={`cw-panel flex flex-col items-center gap-2 p-5 text-center transition hover:-translate-y-0.5 ${first ? "md:py-9" : ""}`}>
+                    <span className={`font-display text-sm font-bold uppercase tracking-widest ${first ? "text-gold" : "text-muted"}`}>#{k + 1}</span>
+                    <Avatar path={p.avatar_path} name={p.display_name} size={first ? 88 : 68} ring={first} />
+                    <p className="font-display text-xl font-bold uppercase">{p.display_name}</p>
+                    <p className="font-display text-4xl font-bold"><span className="cw-gold-text">{Math.round(Number(p.rating))}</span></p>
+                    <p className="text-xs text-muted">{p.wins}W {p.draws}D {p.losses}L · {Number(p.win_rate).toFixed(0)}% win</p>
+                  </Link>
+                );
+              })}
             </div>
-          </div>
-
-          <div className="inline-block mb-3 px-4 py-1 rounded-full bg-[var(--bg-card)] border border-[#D4AF37]/40 text-[#D4AF37] text-[10px] md:text-xs font-bold tracking-widest uppercase shadow-lg shadow-[#D4AF37]/10 transition-colors">
-            THE OFFICIAL CYBER WARRIORS PORTAL
-          </div>
-
-          <h1 className="text-3xl md:text-5xl font-black tracking-tight text-[var(--text-main)] uppercase mt-1 transition-colors">
-            CYBER <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#D4AF37] via-[#F3E5AB] to-[#AA7C11]">WARRIORS</span>
-          </h1>
-
-          <div className="h-8 flex items-center justify-center mt-2">
-            <blockquote className="text-sm md:text-lg italic font-serif text-[var(--text-muted)] tracking-wide">
-              "{displayText}"
-              <span className="inline-block w-0.5 h-4 ml-1 bg-[#D4AF37] animate-pulse" />
-            </blockquote>
-          </div>
-
-          <div className="mt-6 flex flex-wrap justify-center gap-4">
-            <Link
-              href="/event"
-              className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-gradient-to-r from-[#AA7C11] via-[#D4AF37] to-[#AA7C11] text-black shadow-lg shadow-[#D4AF37]/25 hover:scale-105 transition-all"
-            >
-              SOLO MATCH CENTER
-            </Link>
-            <Link
-              href="/ranking"
-              className="px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-[var(--bg-card)] text-[var(--text-main)] border border-[var(--border-color)] hover:border-[#D4AF37] transition-all"
-            >
-              ELITE LEADERBOARD
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Content Sections */}
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-12">
-
-        {/* 1. HQ NEWS AUTO-SLIDESHOW SECTION */}
-        <section className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-4 md:p-6 shadow-md transition-colors overflow-hidden">
-          <div className="flex justify-between items-center mb-5">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">📰</span>
-              <h2 className="text-lg md:text-xl font-black uppercase tracking-wider text-[var(--text-main)]">
-                HQ NEWS
-              </h2>
-            </div>
-            <Link
-              href="/news"
-              className="text-[11px] font-black text-[#D4AF37] border border-[#D4AF37]/40 px-3 py-1 rounded-full hover:bg-[#D4AF37]/10 transition-colors uppercase tracking-wider"
-            >
-              ALL NEWS →
-            </Link>
-          </div>
-
-          <div className="relative w-full overflow-hidden rounded-2xl group py-2">
-            {loadingNews ? (
-              <div className="py-12 text-center text-xs font-mono text-[#D4AF37] animate-pulse uppercase">
-                Loading Latest Cloud News...
-              </div>
-            ) : cloudNews.length === 0 ? (
-              <div className="py-10 text-center text-xs font-bold text-[var(--text-muted)] uppercase">
-                No news articles published yet.
-              </div>
-            ) : (
-              <div className="flex w-max animate-marquee hover:[animation-play-state:paused] gap-4">
-                {[...cloudNews, ...cloudNews].map((item, idx) => {
-                  const targetUrl = `/news/${item.slug}`;
-                  return (
-                    <a
-                      key={`${item.id}-${idx}`}
-                      href={targetUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 w-[240px] md:w-[280px] h-[160px] md:h-[180px] relative rounded-2xl overflow-hidden border-2 border-[var(--border-color)] hover:border-[#D4AF37] group/card transition-all duration-300 shadow-lg cursor-pointer bg-black/50 block"
-                    >
-                      {item.image_url ? (
-                        <img
-                          src={item.image_url}
-                          alt={item.title}
-                          className="w-full h-full object-cover group-hover/card:scale-110 transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-400 font-bold bg-slate-900">
-                          CYBER WARRIORS
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent flex flex-col justify-end p-4">
-                        <span className="text-[9px] font-extrabold text-[#D4AF37] uppercase tracking-wider mb-1">
-                          {item.category}
-                        </span>
-                        <h3 className="font-extrabold text-xs md:text-sm text-white group-hover/card:text-[#D4AF37] transition-colors uppercase tracking-wide leading-snug line-clamp-2">
-                          {item.title}
-                        </h3>
-                      </div>
-                    </a>
-                  );
-                })}
+            {rest.length > 0 && (
+              <div className="cw-panel mt-3 divide-y divide-current/10">
+                {rest.map((p: any, k: number) => (
+                  <Link key={p.player_id} href={`/players/${p.player_code}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-current/5">
+                    <span className="w-6 text-center text-sm font-bold text-muted">{k + 4}</span>
+                    <Avatar path={p.avatar_path} name={p.display_name} size={32} />
+                    <span className="flex-1 truncate text-sm font-medium">{p.display_name}</span>
+                    <span className="font-display text-lg font-bold text-gold">{Math.round(Number(p.rating))}</span>
+                  </Link>
+                ))}
               </div>
             )}
-          </div>
+          </>
+        )}
+      </section>
+
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 lg:grid-cols-[2fr_1fr]">
+        <section>
+          <SectionTitle title="Upcoming Matches" href="/fixtures" cta="All fixtures" />
+          {(upcoming.data ?? []).length === 0 ? (
+            <EmptyState text="No scheduled matches right now." />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              {(upcoming.data ?? []).map((m: any) => <MatchCard key={m.match_id} m={m} />)}
+            </div>
+          )}
         </section>
 
-        {/* LIVE DATA: Elite Ranking, Top Scorers, Upcoming (Supabase) */}
-        <HomeLive />
-
+        <section>
+          <SectionTitle title="Top Scorers" href="/ranking?tab=goals" cta="More" />
+          {(scorers.data ?? []).length === 0 ? (
+            <EmptyState text="No goals recorded yet." />
+          ) : (
+            <div className="cw-panel divide-y divide-current/10">
+              {(scorers.data ?? []).map((p: any, k: number) => (
+                <Link key={p.player_id} href={`/players/${p.player_code}`} className="flex items-center gap-3 px-4 py-3 hover:bg-current/5">
+                  <span className="w-5 text-center text-sm font-bold text-muted">{k + 1}</span>
+                  <Avatar path={p.avatar_path} name={p.display_name} size={36} ring={k === 0} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{p.display_name}</span>
+                    <span className="block text-[11px] text-muted">{p.matches} matches</span>
+                  </span>
+                  <span className="font-display text-2xl font-bold text-gold">{p.goals}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

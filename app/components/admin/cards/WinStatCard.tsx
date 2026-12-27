@@ -3,6 +3,7 @@
 import React, { useRef, useState, useEffect } from "react";
 import { toPng } from "html-to-image";
 import { removeBackground } from "../../../lib/bgRemoval";
+import { PlayerFill, type FilledPlayer } from "./legacy";
 
 export default function WinStatCard() {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -30,6 +31,18 @@ export default function WinStatCard() {
   const [borderColor, setBorderColor] = useState("#FFFFFF");
   const [brightness, setBrightness] = useState(100);
 
+  const fillFromPlayer = (pl: FilledPlayer) => {
+    const s = pl.stats;
+    setPlayerName(pl.name);
+    setMatches(String(s?.matches ?? 0));
+    setWins(String(s?.wins ?? 0));
+    setDraws(String(s?.draws ?? 0));
+    setMotm(String(s?.motm ?? 0));
+    setLocation(pl.city ?? "");
+    setIsManualWinRate(false);
+    if (pl.cutout) { setPlayerImage(pl.cutout); setPos({ x: 0, y: 0 }); setScale(1); }
+  };
+
   useEffect(() => {
     if (isManualWinRate) return;
 
@@ -38,7 +51,7 @@ export default function WinStatCard() {
     const d = parseFloat(draws) || 0;
 
     if (!isNaN(m) && !isNaN(w) && m > 0) {
-      const calculatedRate = ((w + 0.5 * d) / m) * 100;
+      const calculatedRate = (w / m) * 100;
       setWinRate(`${calculatedRate.toFixed(1)}%`);
     } else {
       setWinRate("");
@@ -130,6 +143,7 @@ export default function WinStatCard() {
         <h3 className="text-xs font-black text-[#D4AF37] uppercase tracking-widest border-b border-[#23293A] pb-2 flex items-center gap-2">
           <span>🏆</span> WIN/GOAL STAT CARD INPUTS
         </h3>
+        <PlayerFill onFill={fillFromPlayer} />
 
         <div className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

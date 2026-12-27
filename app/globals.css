@@ -1,63 +1,109 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* Default Dark Mode Theme Variables */
-  --bg-main: #0b0e14;
-  --bg-card: #121624;
-  --border-color: #23293a;
-  --text-main: #ffffff;
-  --text-muted: #94a3b8;
+  --bg: #f7f4ec; --surface: #ffffff; --elevated: #f0ece0; --text: #1a1814; --muted: #6b6558;
+  --line: rgba(138, 100, 32, 0.22); --gold: #8a6420; --gold-hi: #c9973a;
+  --live: #c93b27; --win: #1e9e66; --glow: rgba(201, 151, 58, 0.18);
+}
+.dark {
+  --bg: #0b0c0b; --surface: #131413; --elevated: #1b1c1a; --text: #f2eee3; --muted: #9a9686;
+  --line: rgba(212, 175, 90, 0.16); --gold: #d4af5a; --gold-hi: #e8d9a0;
+  --live: #e5533d; --win: #3ddc97; --glow: rgba(212, 175, 90, 0.14);
 }
 
-/* When class "dark" is NOT present (Light Mode) */
-html:not(.dark) {
-  --bg-main: #f8fafc;
-  --bg-card: #ffffff;
-  --border-color: #e2e8f0;
-  --text-main: #0f172a;
-  --text-muted: #64748b;
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-gold-hi: var(--gold-hi);
+  --color-live: var(--live);
+  --color-win: var(--win);
+  --font-display: var(--font-barlow), var(--font-bengali), sans-serif;
+  --font-sans: var(--font-inter), var(--font-bengali), system-ui, sans-serif;
 }
 
-/* Explicit class for light mode if needed */
-html.light {
-  --bg-main: #f8fafc;
-  --bg-card: #ffffff;
-  --border-color: #e2e8f0;
-  --text-main: #0f172a;
-  --text-muted: #64748b;
-}
-
+html { color-scheme: light; scroll-behavior: smooth; }
+html.dark { color-scheme: dark; }
 body {
-  background-color: var(--bg-main) !important;
-  color: var(--text-main) !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
   overflow-x: hidden;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 0.3s, color 0.3s;
+}
+::selection { background: var(--gold); color: #0b0c0b; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 4px; }
+
+@utility cw-panel {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+}
+@utility cw-gold-text {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@utility cw-btn-gold {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.55rem 1.1rem; font-weight: 700; font-size: 0.8rem;
+  letter-spacing: 0.04em; text-transform: uppercase; color: #0b0c0b;
+  background: linear-gradient(135deg, var(--gold-hi), var(--gold));
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  transition: filter 0.2s, transform 0.2s;
+  &:hover { filter: brightness(1.1); transform: translateY(-1px); }
+}
+@utility cw-btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.5rem 1rem; font-weight: 600; font-size: 0.8rem; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--text); box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow 0.2s, color 0.2s;
+  &:hover { box-shadow: inset 0 0 0 1px var(--gold); color: var(--gold); }
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-main);
-}
-::-webkit-scrollbar-thumb {
-  background: #d4af37;
-  border-radius: 4px;
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: cw-reveal 0.55s ease-out both; }
+@keyframes cw-reveal {
+  from { clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 50%)); }
+  to { clip-path: circle(150% at var(--vt-x, 50%) var(--vt-y, 50%)); }
 }
 
-/* Marquee Slideshow Animation for HQ News */
-@keyframes marquee {
-  0% {
-    transform: translateX(0%);
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
   }
-  100% {
-    transform: translateX(-50%);
-  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
-.animate-marquee {
-  display: flex;
-  width: max-content;
-  animation: marquee 25s linear infinite;
-}
+select { color-scheme: light; }
+.dark select { color-scheme: dark; }
+
+.cw-prose { line-height: 1.75; }
+.cw-prose > * + * { margin-top: 1rem; }
+.cw-prose h2 { font-size: 1.6rem; font-weight: 700; line-height: 1.25; margin-top: 1.75rem; }
+.cw-prose h3 { font-size: 1.3rem; font-weight: 700; line-height: 1.3; margin-top: 1.5rem; }
+.cw-prose h4 { font-size: 1.1rem; font-weight: 700; line-height: 1.4; margin-top: 1.25rem; }
+.cw-prose a { color: var(--gold); text-decoration: underline; }
+.cw-prose img { max-width: 100%; height: auto; }
+.cw-prose ul { list-style: disc; padding-left: 1.5rem; }
+.cw-prose ol { list-style: decimal; padding-left: 1.5rem; }
+.cw-prose blockquote { border-left: 3px solid var(--gold); padding-left: 1rem; opacity: 0.85; }
+.cw-prose code { background: rgba(127, 127, 127, 0.2); padding: 0.1em 0.35em; font-size: 0.9em; }
+.cw-prose pre { background: rgba(127, 127, 127, 0.15); padding: 0.9rem 1rem; overflow-x: auto; }
+.cw-prose pre code { background: none; padding: 0; }
+.cw-prose hr { border: 0; border-top: 1px solid rgba(127, 127, 127, 0.4); margin: 1.5rem 0; }
+.cw-prose mark { color: #111; padding: 0 0.15em; }
+
+.cw-logo-light { mix-blend-mode: multiply; }
+.cw-logo-dark { display: none; mix-blend-mode: lighten; }
+.dark .cw-logo-light { display: none; }
+.dark .cw-logo-dark { display: block; }
