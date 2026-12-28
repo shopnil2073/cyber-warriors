@@ -1,337 +1,124 @@
 "use client";
 
-import React, { useState, ChangeEvent } from "react";
-import Image from "next/image";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import type { UserProfile } from "../../utils/userStore";
-import { registerPlayerApi, compressAvatar } from "../../utils/authApi";
+import { supabaseBrowser } from "@/lib/cw/browser";
+import { useAuth } from "@/providers";
+import { AuthShell, Field, Notice, inputCls } from "@/components/ui/auth-ui";
+import PwInput from "@/components/ui/PwInput";
+import { checkWhatsApp } from "@/lib/cw/phone";
+
+const CODES = ["+880", "+91", "+92", "+977", "+94", "+971", "+966", "+60", "+65", "+44", "+1"];
 
 export default function RegisterPage() {
-  const router = useRouter();
-  const [avatar, setAvatar] = useState("/logo.jpg");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [konamiId, setKonamiId] = useState("");
-  const [hardware, setHardware] = useState("");
-  const [location, setLocation] = useState(""); // Optional
-  const [facebook, setFacebook] = useState("");
-  const [countryCode, setCountryCode] = useState("BD (+880)");
-  const [whatsapp, setWhatsapp] = useState(""); // Optional
-
+  const { user, loading } = useAuth();
+  const [f, setF] = useState({
+    name: "", email: "", password: "", confirm: "", konami: "", device: "", city: "", facebook: "", code: "+880", whatsapp: "",
+  });
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setF((p) => ({ ...p, [k]: e.target.value }));
 
-  // Boro photo choto (480px) kore nei, noile server e request boro hoye registration fail korte pare
-  const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      setAvatar(await compressAvatar(file));
-    } catch (err) {
-      console.error("Avatar processing failed:", err);
-      const reader = new FileReader();
-      reader.onloadend = () => setAvatar(reader.result as string);
-      reader.readAsDataURL(file);
-    }
-  };
+  useEffect(() => {
+    if (!loading && user) window.location.replace("/complete-profile");
+  }, [loading, user]);
 
-  const handleRegister = async (e: React.FormEvent) => {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    const name = f.name.trim();
+    const wc = checkWhatsApp(f.code, f.whatsapp);
+    const waFull = wc.full;
+    if (name.length < 2 || name.length > 60) return setError("Enter your full name (2 to 60 characters).");
+    if (f.password.length < 8) return setError("The password must be at least 8 characters.");
+    if (f.password !== f.confirm) return setError("The passwords do not match.");
+    if (f.konami.trim().length < 3) return setError("Enter your Konami UID.");
+    if (f.device.trim().length < 2) return setError("Enter your gaming device.");
+    if (!/^https?:\/\//i.test(f.facebook.trim())) return setError("Enter your Facebook profile link (starting with https://).");
+    if (!wc.ok) return setError(wc.error ?? "The WhatsApp number is not valid.");
 
-    // 1. Mandatory Fields Validation (Without City/District and WhatsApp)
-    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim() || !konamiId.trim() || !hardware.trim() || !facebook.trim()) {
-      setError("Please fill in all REQUIRED fields! (City/District and WhatsApp are optional)");
-      return;
+    setBusy(true);
+    const { data, error: err } = await supabaseBrowser().auth.signUp({
+      email: f.email.trim(),
+      password: f.password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/complete-profile`,
+        data: {
+          display_name: name,
+          konami_uid: f.konami.trim(),
+          device: f.device.trim(),
+          city: f.city.trim(),
+          facebook_url: f.facebook.trim(),
+          whatsapp: waFull,
+        },
+      },
+    });
+    setBusy(false);
+    if (err) return setError(/already/i.test(err.message) ? "This email is already registered. Sign in or reset your password." : err.message);
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
+      return setError("This email is already registered. Sign in or reset your password.");
     }
+    if (data.session) return window.location.assign("/complete-profile");
+    setDone(true);
+  }
 
-    // 2. Minimum 8 Characters Password Validation
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters long!");
-      return;
-    }
-
-    // 3. Confirm Password Match Validation
-    if (password !== confirmPassword) {
-      setError("Password and Confirm Password do not match!");
-      return;
-    }
-
-    setLoading(true);
-
-    const newUser: UserProfile = {
-      id: `CW-${Math.floor(1000 + Math.random() * 9000)}`,
-      name: name.trim(),
-      email: email.trim(),
-      password: password.trim(),
-      rank: "#NEW",
-      avatar,
-      konamiId: konamiId.trim(),
-      hardware: hardware.trim(),
-      location: location.trim() || "Not Set",
-      bloodGroup: "Not Set",
-      dob: "Not Set",
-      status: "Free Agent",
-      facebook: facebook.trim(),
-      whatsapp: whatsapp.trim() ? `${countryCode} ${whatsapp.trim()}` : "",
-    };
-
-    try {
-      const result = await registerPlayerApi(newUser);
-      setLoading(false);
-
-      if (result.ok) {
-        alert("Registration successful! Sign In to access your portal.");
-        router.push("/sign-in");
-      } else {
-        setError(result.error || "Registration failed! Please try again.");
-      }
-    } catch (err) {
-      setLoading(false);
-      console.error(err);
-      setError("Server Network Failure! Please check database connection.");
-    }
-  };
+  if (done) {
+    return (
+      <AuthShell title="Check Your Email">
+        <Notice kind="ok">We sent a confirmation link to {f.email.trim()}. Open it to finish: you will then upload your profile photo.</Notice>
+        <Link href="/sign-in" className="cw-btn-ghost w-full">Back to Sign In</Link>
+      </AuthShell>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] flex flex-col items-center justify-center p-4 pb-24 font-sans selection:bg-[#D4AF37] selection:text-black">
-      
-      {/* Title Header */}
-      <div className="text-center my-6 space-y-1">
-        <h1 className="text-2xl md:text-3xl font-black uppercase tracking-widest text-[#D4AF37] font-serif">
-          CYBER WARRIORS
-        </h1>
-        <p className="text-xs font-bold tracking-widest text-[var(--text-muted)] uppercase">
-          ESTABLISH YOUR LEGACY
-        </p>
-      </div>
-
-      <div className="max-w-2xl w-full space-y-6">
-        
-        {/* Warning Alert Bar */}
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/50 text-red-500 text-xs font-black p-4 rounded-2xl text-center shadow-lg animate-pulse">
-            ⚠️ {error}
-          </div>
-        )}
-
-        <form onSubmit={handleRegister} className="space-y-6">
-          
-          {/* 1. ACCOUNT SETUP */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 md:p-6 shadow-xl space-y-4">
-            <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-3 text-[#D4AF37] font-black text-xs uppercase tracking-wider">
-              👤 ACCOUNT SETUP (REQUIRED)
-            </div>
-
-            <div className="space-y-3 text-xs font-medium">
-              <div className="relative flex items-center">
-                <span className="absolute left-4 text-[var(--text-muted)]">👤</span>
-                <input
-                  type="text"
-                  required
-                  placeholder="Full Name *"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="relative flex items-center">
-                  <span className="absolute left-4 text-[var(--text-muted)]">✉️</span>
-                  <input
-                    type="email"
-                    required
-                    placeholder="Email Address *"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                  />
-                </div>
-
-                <div className="relative flex items-center">
-                  <span className="absolute left-4 text-[var(--text-muted)]">🔒</span>
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    required
-                    minLength={8}
-                    placeholder="Secure Password (Min. 8 chars) *"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className={`w-full bg-[var(--bg-main)] border pl-11 pr-10 py-3 rounded-xl text-[var(--text-main)] outline-none ${
-                      password && password.length < 8
-                        ? "border-red-500 focus:border-red-500"
-                        : "border-[var(--border-color)] focus:border-[#D4AF37]"
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 text-[var(--text-muted)] hover:text-[#D4AF37]"
-                  >
-                    {showPassword ? "👁️" : "🙈"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Password length indicator error */}
-              {password && password.length < 8 && (
-                <p className="text-[10px] text-red-500 font-bold pl-2">
-                  ⚠️ Password must be at least 8 characters long!
-                </p>
-              )}
-
-              {/* Confirm Password Field */}
-              <div className="relative flex items-center">
-                <span className="absolute left-4 text-[var(--text-muted)]">🔑</span>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  placeholder="Confirm Password *"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 2. PLAYER PROFILE */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 md:p-6 shadow-xl space-y-4">
-            <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-3 text-[#D4AF37] font-black text-xs uppercase tracking-wider">
-              🎮 PLAYER PROFILE (REQUIRED)
-            </div>
-
-            <div className="space-y-3 text-xs font-medium">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="relative flex items-center">
-                  <span className="absolute left-4 text-[var(--text-muted)]">🆔</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Konami UID *"
-                    value={konamiId}
-                    onChange={(e) => setKonamiId(e.target.value)}
-                    className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                  />
-                </div>
-
-                <div className="relative flex items-center">
-                  <span className="absolute left-4 text-[var(--text-muted)]">📱</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Gaming Device *"
-                    value={hardware}
-                    onChange={(e) => setHardware(e.target.value)}
-                    className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* OPTIONAL Location Input */}
-              <div className="relative flex items-center">
-                <span className="absolute left-4 text-[var(--text-muted)]">📍</span>
-                <input
-                  type="text"
-                  placeholder="City / District (Optional)"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                />
-              </div>
-
-              {/* Avatar Upload */}
-              <div className="bg-[var(--bg-main)] border border-[var(--border-color)] p-4 rounded-xl flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#D4AF37] shrink-0 bg-black">
-                    <Image src={avatar} alt="Avatar" fill className="object-cover" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-[var(--text-main)] block">
-                      Upload Profile Avatar (Required)
-                    </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">JPG or PNG image file</span>
-                  </div>
-                </div>
-
-                <label className="bg-[#D4AF37] text-black font-black text-xs px-4 py-2 rounded-xl cursor-pointer hover:brightness-110 transition-all shrink-0">
-                  CHOOSE FILE
-                  <input type="file" accept="image/*" onChange={handleImageChange} className="hidden" />
-                </label>
-              </div>
-            </div>
-          </div>
-
-          {/* 3. COMMUNICATIONS */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl p-5 md:p-6 shadow-xl space-y-4">
-            <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-3 text-[#D4AF37] font-black text-xs uppercase tracking-wider">
-              📡 COMMUNICATIONS
-            </div>
-
-            <div className="space-y-3 text-xs font-medium">
-              <div className="relative flex items-center">
-                <span className="absolute left-4 text-[var(--text-muted)]">🌐</span>
-                <input
-                  type="url"
-                  required
-                  placeholder="Facebook Profile URL *"
-                  value={facebook}
-                  onChange={(e) => setFacebook(e.target.value)}
-                  className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                />
-              </div>
-
-              {/* Country Code & OPTIONAL WhatsApp Box */}
-              <div className="flex items-center gap-2">
-                <select
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className="w-32 md:w-36 bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] px-3 py-3 rounded-xl text-[var(--text-main)] outline-none font-bold cursor-pointer shrink-0 text-xs"
-                >
-                  <option value="BD (+880)">BD (+880)</option>
-                  <option value="IN (+91)">IN (+91)</option>
-                  <option value="PK (+92)">PK (+92)</option>
-                  <option value="US/CA (+1)">US/CA (+1)</option>
-                  <option value="UK (+44)">UK (+44)</option>
-                </select>
-
-                <div className="flex-1 relative flex items-center">
-                  <span className="absolute left-4 text-[var(--text-muted)]">💬</span>
-                  <input
-                    type="tel"
-                    placeholder="WhatsApp (Optional)"
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value)}
-                    className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] focus:border-[#D4AF37] pl-11 pr-4 py-3 rounded-xl text-[var(--text-main)] outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Confirm Submit Button */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-gradient-to-r from-[#AA7C11] via-[#D4AF37] to-[#AA7C11] text-black font-black py-4 rounded-xl uppercase tracking-widest text-sm shadow-xl hover:brightness-110 cursor-pointer transition-all disabled:opacity-50"
-          >
-            {loading ? "SAVING TO DATABASE..." : "CONFIRM REGISTRATION ⚡"}
-          </button>
-        </form>
-
-        <div className="text-center text-xs font-medium text-[var(--text-muted)] flex justify-center items-center gap-1.5 pt-2">
-          <span>Already have a membership?</span>
-          <Link href="/sign-in" className="font-black text-[#D4AF37] hover:underline uppercase">
-            Sign in here
-          </Link>
+    <AuthShell title="Join The Club" subtitle="Create your Cyber Warriors account">
+      {error && <Notice kind="error">{error}</Notice>}
+      <form onSubmit={onSubmit} className="space-y-4">
+        <Field label="Full name" required><input value={f.name} onChange={set("name")} autoComplete="name" className={inputCls} /></Field>
+        <Field label="Email" required><input type="email" value={f.email} onChange={set("email")} autoComplete="email" className={inputCls} /></Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Password" hint="At least 8 characters" required>
+            <PwInput value={f.password} onChange={(v) => setF((p) => ({ ...p, password: v }))} show={showPw} onToggle={() => setShowPw((v) => !v)} autoComplete="new-password" />
+          </Field>
+          <Field label="Confirm password" required>
+            <PwInput value={f.confirm} onChange={(v) => setF((p) => ({ ...p, confirm: v }))} show={showPw} autoComplete="new-password" />
+          </Field>
         </div>
-      </div>
-    </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Konami UID" required><input value={f.konami} onChange={set("konami")} className={inputCls} /></Field>
+          <Field label="Gaming device" required><input value={f.device} onChange={set("device")} placeholder="PS5, Android..." className={inputCls} /></Field>
+        </div>
+        <Field label="City / district"><input value={f.city} onChange={set("city")} className={inputCls} /></Field>
+        <Field label="Facebook profile link" required>
+          <input value={f.facebook} onChange={set("facebook")} placeholder="https://www.facebook.com/..." className={inputCls} />
+        </Field>
+        <Field label="WhatsApp (optional)" hint={f.code === "+880" ? "নাম্বারের কান্ট্রি কোড এ ০ থাকায় আপনার নাম্বারের শুরুর ০ বাদ দিয়ে নাম্বারটি লিখুন।" : undefined}>
+          <div className="flex gap-2">
+            <select value={f.code} onChange={set("code")} className={inputCls + " w-28"}>
+              {CODES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input
+              value={f.whatsapp}
+              onChange={(e) => {
+                let v = e.target.value.replace(/\D/g, "");
+                if (f.code === "+880") v = v.replace(/^0+/, "").slice(0, 10);
+                setF((p) => ({ ...p, whatsapp: v }));
+              }}
+              inputMode="numeric" maxLength={15} placeholder={f.code === "+880" ? "1XXXXXXXXX" : ""} className={inputCls}
+            />
+          </div>
+        </Field>
+        <button type="submit" disabled={busy} className="cw-btn-gold w-full py-3 disabled:opacity-60">
+          {busy ? "Creating account..." : "Create Account"}
+        </button>
+      </form>
+      <p className="mt-5 text-center text-sm text-muted">
+        Already a member? <Link href="/sign-in" className="font-semibold text-gold hover:underline">Sign in</Link>
+      </p>
+    </AuthShell>
   );
 }

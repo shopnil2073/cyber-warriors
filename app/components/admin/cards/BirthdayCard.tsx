@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { removeBackground } from "../../../lib/bgRemoval";
+import { PlayerFill, type FilledPlayer } from "./legacy";
 
 export default function BirthdayCard() {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -19,6 +20,11 @@ export default function BirthdayCard() {
   const [borderWidth, setBorderWidth] = useState(4);
   const [borderColor, setBorderColor] = useState("#FFFFFF");
   const [brightness, setBrightness] = useState(100);
+
+  const fillFromPlayer = (pl: FilledPlayer) => {
+    setPlayerName(pl.name);
+    if (pl.cutout) { setPlayerImage(pl.cutout); setPos({ x: 0, y: 0 }); setScale(1); }
+  };
 
   const blobToBase64 = (blob: Blob): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -105,6 +111,7 @@ export default function BirthdayCard() {
         <h3 className="text-xs font-black text-[#D4AF37] uppercase tracking-widest border-b border-[#23293A] pb-2 flex items-center gap-2">
           <span>🎂</span> BIRTHDAY CARD INPUTS
         </h3>
+        <PlayerFill onFill={fillFromPlayer} />
 
         <div className="space-y-3.5">
           <div>

@@ -1,100 +1,90 @@
-import type { Metadata, Route } from "next";
+import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getNewsBySlug } from "../../lib/newsService";
-import { formatDate } from "../../lib/newsUtils";
-import { supabase } from "../../lib/supabase";
+import type { Metadata } from "next";
+import sanitizeHtml from "sanitize-html";
+import { supabasePublic } from "../../lib/cw/public";
+import { fmtDate, storageUrl } from "../../lib/cw/format";
+import { Badge } from "../../components/ui/Section";
 
-export const revalidate = 0; // Always fetch fresh data for accurate views
+export const revalidate = 60;
 
-type Props = { params: Promise<{ slug: string }> };
-
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params;
-  const article = await getNewsBySlug(slug);
-  if (!article) return { title: "News not found | Cyber Warriors" };
-
-  return {
-    title: `${article.title} | Cyber Warriors`,
-    description: article.excerpt ?? undefined,
-    openGraph: {
-      title: article.title,
-      description: article.excerpt ?? undefined,
-      type: "article",
-      images: article.image_url ? [article.image_url] : undefined,
-    },
-  };
+async function getArticle(slug: string) {
+  const sb = supabasePublic();
+  const { data } = await sb.from("news_articles")
+    .select("slug,title,summary,cover_path,cover_alt,body_html,published_at,news_categories(slug,name),news_article_tags(news_tags(slug,name))")
+    .eq("slug", slug).in("status", ["published", "scheduled"]).maybeSingle();
+  return data as any;
 }
 
-export default async function NewsArticlePage({ params }: Props) {
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const article = await getNewsBySlug(slug);
-  if (!article) notFound();
+  const a = await getArticle(slug);
+  return a ? { title: a.title, description: a.summary ?? undefined } : { title: "News" };
+}
 
-  // Increment view count on every visit/click
-  // @ts-expect-error views might exist
-  const currentViews = (article.views ?? 0) + 1;
-  
-  await supabase
-    .from("news_articles")
-    .update({ views: currentViews })
-    .eq("id", article.id);
+export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const a = await getArticle(slug);
+  if (!a) notFound();
+
+  const sb = supabasePublic();
+  const { data: more } = await sb.from("news_articles").select("slug,title,published_at")
+    .in("status", ["published", "scheduled"]).neq("slug", slug)
+    .order("published_at", { ascending: false, nullsFirst: false }).limit(3);
+
+  const colorRe = [/^#[0-9a-f]{3,8}$/i, /^rgba?\([\d\s,.%]+\)$/i];
+  const clean = sanitizeHtml(a.body_html ?? "", {
+    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "h1", "h2", "h3", "h4"]),
+    allowedAttributes: {
+      a: ["href", "target", "rel"],
+      img: ["src", "alt"],
+      mark: ["style", "data-color"],
+      span: ["style"],
+      p: ["style"], h2: ["style"], h3: ["style"], h4: ["style"],
+    },
+    allowedStyles: {
+      "*": {
+        color: colorRe,
+        "background-color": colorRe,
+        "text-align": [/^(left|right|center|justify)$/],
+      },
+    },
+    allowedSchemes: ["http", "https", "mailto"],
+    allowedSchemesByTag: { img: ["https"] },
+    transformTags: { a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer", target: "_blank" }) },
+  });
+
+  const cover = storageUrl("news", a.cover_path);
+  const cat = Array.isArray(a.news_categories) ? a.news_categories[0] : a.news_categories;
+  const tags = (a.news_article_tags ?? []).map((t: any) => (Array.isArray(t.news_tags) ? t.news_tags[0] : t.news_tags)).filter(Boolean);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <section className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-b from-zinc-900 via-zinc-900/50 to-zinc-950 py-12 px-4">
-        <div className="mx-auto max-w-4xl">
-          <Link
-            href={"/news" as Route}
-            className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400 hover:underline mb-6"
-          >
-            &larr; Back to News List
-          </Link>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-            <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-bold uppercase tracking-wider text-amber-400 text-xs">
-              {article.category}
-            </span>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-              <span>{article.published_at ? formatDate(article.published_at) : ""}</span>
-              <span>•</span>
-              <span>Author: {article.author_name}</span>
-              <span>•</span>
-              <div className="flex items-center gap-1.5 text-amber-400 font-semibold" title="Total Views">
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                </svg>
-                <span>{currentViews}</span>
-              </div>
-            </div>
-          </div>
-
-          <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl leading-tight">
-            {article.title}
-          </h1>
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-4xl px-4 py-12">
-        <article className="rounded-3xl border border-zinc-800 bg-zinc-900/40 p-6 sm:p-10 shadow-2xl backdrop-blur-md">
-          {article.image_url && (
-            <div className="mb-10 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-lg">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={article.image_url}
-                alt={article.title}
-                className="w-full max-h-[500px] object-cover"
-              />
-            </div>
-          )}
-
-          <div className="whitespace-pre-line text-base leading-loose text-zinc-300 sm:text-lg">
-            {article.content}
-          </div>
-        </article>
-      </main>
-    </div>
+    <article className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      <Link href="/news" className="text-xs font-bold uppercase tracking-widest text-gold">← All news</Link>
+      <header className="space-y-3">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
+          {[cat?.name, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
+        </p>
+        <h1 className="font-display text-4xl font-bold uppercase leading-tight sm:text-5xl">{a.title}</h1>
+        {a.summary && <p className="text-lg text-muted">{a.summary}</p>}
+      </header>
+      {cover && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={cover} alt={a.cover_alt ?? ""} className="w-full object-cover" />
+      )}
+      <div className="cw-prose" dangerouslySetInnerHTML={{ __html: clean }} />
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-2">{tags.map((t: any) => <Badge key={t.slug}>{t.name}</Badge>)}</div>
+      )}
+      {(more ?? []).length > 0 && (
+        <aside className="cw-panel space-y-2 p-4">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-gold">More news</h2>
+          {(more ?? []).map((x: any) => (
+            <Link key={x.slug} href={`/news/${x.slug}`} className="block text-sm font-medium hover:text-gold">{x.title}</Link>
+          ))}
+        </aside>
+      )}
+    </article>
   );
 }
