@@ -46,10 +46,14 @@ export default function Footer() {
   ].filter((x) => x.href) as { label: string; href: string }[];
 
   const [first, ...rest] = s.club_name.split(" ");
+  // shows "2026" this year and "2026–2027" from next year, automatically
+  const y = new Date().getFullYear();
+  const years = y > 2026 ? `2026–${y}` : "2026";
 
   return (
-    <footer className="border-t border-line bg-surface">
-      <div className="mx-auto flex max-w-6xl flex-col items-center gap-5 px-4 py-8 text-center md:flex-row md:justify-between md:text-left">
+    // bottom padding = space for the fixed bottom dock, so nothing is hidden behind it
+    <footer className="border-t border-line bg-surface pb-28">
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 py-8 text-center md:flex-row md:justify-between md:text-left">
         <div className="flex items-center gap-3">
           <Logo className="h-12 w-auto" alt="" />
           <div>
@@ -61,7 +65,7 @@ export default function Footer() {
             </p>
           </div>
         </div>
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-3 md:items-end">
           <nav className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             {links.map((l) => (
               <Link key={l.href} href={l.href} className="text-sm font-semibold uppercase tracking-wide text-muted hover:text-gold">
@@ -80,7 +84,13 @@ export default function Footer() {
             </div>
           )}
         </div>
-        <p className="text-xs text-muted">© {new Date().getFullYear()} {s.club_name}</p>
+      </div>
+      <div className="border-t border-line/60 px-4 pt-4 text-center text-xs text-muted">
+        © {years} {s.club_name} · Web created by{" "}
+        <Link href="/creator" target="_blank" rel="noopener"
+          className="font-bold text-gold underline-offset-4 transition hover:underline">
+          Siam Hossain
+        </Link>
       </div>
     </footer>
   );

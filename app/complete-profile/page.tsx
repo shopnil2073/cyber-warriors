@@ -5,6 +5,7 @@ import { supabaseBrowser } from "@/lib/cw/browser";
 import { publicUrl } from "@/lib/cw/storage";
 import { resizeToWebp } from "@/lib/cw/image";
 import { safeNext } from "@/lib/cw/nav";
+import { isValidStoredWhatsApp } from "@/lib/cw/phone";
 import { useAuth } from "@/providers";
 import { AuthShell, Field, Notice, inputCls } from "@/components/ui/auth-ui";
 
@@ -62,7 +63,7 @@ export default function CompleteProfilePage() {
     if (f.konami_uid.trim().length < 3) return setError("Enter your Konami UID.");
     if (f.device.trim().length < 2) return setError("Enter your gaming device.");
     if (!/^https?:\/\//i.test(f.facebook_url.trim())) return setError("Enter your Facebook profile link (https://...).");
-    if (f.whatsapp.trim() && !/^\+[0-9]{7,15}$/.test(f.whatsapp.trim())) return setError("WhatsApp must look like +8801XXXXXXXXX.");
+    if (f.whatsapp.trim() && !isValidStoredWhatsApp(f.whatsapp.trim())) return setError("WhatsApp must look like +8801XXXXXXXXX (10 digits after +880, no 0 right after the code).");
     if (!file && !avatarPath) return setError("Upload your profile photo.");
 
     setBusy(true);
@@ -126,7 +127,7 @@ export default function CompleteProfilePage() {
         <Field label="City / district"><input value={f.city} onChange={set("city")} className={inputCls} /></Field>
         <Field label="Facebook profile link" required><input value={f.facebook_url} onChange={set("facebook_url")} className={inputCls} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="WhatsApp" hint="Format: +8801XXXXXXXXX"><input value={f.whatsapp} onChange={set("whatsapp")} className={inputCls} /></Field>
+          <Field label="WhatsApp" hint="Format: +8801XXXXXXXXX. নাম্বারের কান্ট্রি কোড +880-এর পরে শুরুর ০ দেবেন না।"><input value={f.whatsapp} onChange={set("whatsapp")} inputMode="tel" className={inputCls} /></Field>
           <Field label="Discord"><input value={f.discord} onChange={set("discord")} className={inputCls} /></Field>
         </div>
         <label className="flex items-center gap-2 text-sm text-muted">

@@ -6,11 +6,13 @@ import { supabaseBrowser } from "@/lib/cw/browser";
 import { safeNext } from "@/lib/cw/nav";
 import { useAuth } from "@/providers";
 import { AuthShell, Field, Notice, inputCls } from "@/components/ui/auth-ui";
+import PwInput from "@/components/ui/PwInput";
 
 export default function SignInPage() {
   const { user, loading } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -69,7 +71,7 @@ export default function SignInPage() {
           <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
         </Field>
         <Field label="Password" required>
-          <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />
+          <PwInput required autoComplete="current-password" value={password} onChange={setPassword} show={showPw} onToggle={() => setShowPw((v) => !v)} />
         </Field>
         <button type="submit" disabled={busy} className="cw-btn-gold w-full py-3 disabled:opacity-60">
           {busy ? "Signing in..." : "Sign In"}

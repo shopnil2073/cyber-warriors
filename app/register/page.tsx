@@ -5,6 +5,8 @@ import Link from "next/link";
 import { supabaseBrowser } from "@/lib/cw/browser";
 import { useAuth } from "@/providers";
 import { AuthShell, Field, Notice, inputCls } from "@/components/ui/auth-ui";
+import PwInput from "@/components/ui/PwInput";
+import { checkWhatsApp } from "@/lib/cw/phone";
 
 const CODES = ["+880", "+91", "+92", "+977", "+94", "+971", "+966", "+60", "+65", "+44", "+1"];
 
@@ -16,6 +18,7 @@ export default function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [showPw, setShowPw] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -27,15 +30,15 @@ export default function RegisterPage() {
     e.preventDefault();
     setError("");
     const name = f.name.trim();
-    const wa = f.whatsapp.replace(/\D/g, "").replace(/^0+/, "");
-    const waFull = wa ? f.code + wa : "";
+    const wc = checkWhatsApp(f.code, f.whatsapp);
+    const waFull = wc.full;
     if (name.length < 2 || name.length > 60) return setError("Enter your full name (2 to 60 characters).");
     if (f.password.length < 8) return setError("The password must be at least 8 characters.");
     if (f.password !== f.confirm) return setError("The passwords do not match.");
     if (f.konami.trim().length < 3) return setError("Enter your Konami UID.");
     if (f.device.trim().length < 2) return setError("Enter your gaming device.");
     if (!/^https?:\/\//i.test(f.facebook.trim())) return setError("Enter your Facebook profile link (starting with https://).");
-    if (waFull && !/^\+[0-9]{7,15}$/.test(waFull)) return setError("The WhatsApp number is not valid.");
+    if (!wc.ok) return setError(wc.error ?? "The WhatsApp number is not valid.");
 
     setBusy(true);
     const { data, error: err } = await supabaseBrowser().auth.signUp({
@@ -79,10 +82,10 @@ export default function RegisterPage() {
         <Field label="Email" required><input type="email" value={f.email} onChange={set("email")} autoComplete="email" className={inputCls} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Password" hint="At least 8 characters" required>
-            <input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" className={inputCls} />
+            <PwInput value={f.password} onChange={(v) => setF((p) => ({ ...p, password: v }))} show={showPw} onToggle={() => setShowPw((v) => !v)} autoComplete="new-password" />
           </Field>
           <Field label="Confirm password" required>
-            <input type="password" value={f.confirm} onChange={set("confirm")} autoComplete="new-password" className={inputCls} />
+            <PwInput value={f.confirm} onChange={(v) => setF((p) => ({ ...p, confirm: v }))} show={showPw} autoComplete="new-password" />
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -93,12 +96,20 @@ export default function RegisterPage() {
         <Field label="Facebook profile link" required>
           <input value={f.facebook} onChange={set("facebook")} placeholder="https://www.facebook.com/..." className={inputCls} />
         </Field>
-        <Field label="WhatsApp (optional)">
+        <Field label="WhatsApp (optional)" hint={f.code === "+880" ? "নাম্বারের কান্ট্রি কোড এ ০ থাকায় আপনার নাম্বারের শুরুর ০ বাদ দিয়ে নাম্বারটি লিখুন।" : undefined}>
           <div className="flex gap-2">
             <select value={f.code} onChange={set("code")} className={inputCls + " w-28"}>
               {CODES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <input value={f.whatsapp} onChange={set("whatsapp")} inputMode="tel" className={inputCls} />
+            <input
+              value={f.whatsapp}
+              onChange={(e) => {
+                let v = e.target.value.replace(/\D/g, "");
+                if (f.code === "+880") v = v.replace(/^0+/, "").slice(0, 10);
+                setF((p) => ({ ...p, whatsapp: v }));
+              }}
+              inputMode="numeric" maxLength={15} placeholder={f.code === "+880" ? "1XXXXXXXXX" : ""} className={inputCls}
+            />
           </div>
         </Field>
         <button type="submit" disabled={busy} className="cw-btn-gold w-full py-3 disabled:opacity-60">
