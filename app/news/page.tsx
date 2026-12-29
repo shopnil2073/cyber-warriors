@@ -15,7 +15,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   const { data: pp } = await sb.from("site_settings").select("value").eq("key", "news_per_page").maybeSingle();
   const PER_PAGE = Math.min(48, Math.max(4, Number(pp?.value) || 12));
 
-  const cols = "slug,title,summary,cover_path,published_at," + (cat ? "news_categories!inner(slug,name)" : "news_categories(slug,name)");
+  const cols = "slug,title,summary,cover_path,published_at,byline," + (cat ? "news_categories!inner(slug,name)" : "news_categories(slug,name)");
   let q = sb.from("news_articles").select(cols, { count: "exact" })
     .in("status", ["published", "scheduled"])
     .order("published_at", { ascending: false, nullsFirst: false })
@@ -61,7 +61,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
                 </div>
                 <div className="space-y-2 p-4">
                   <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
-                    {[c?.name, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
+                    {[c?.name, a.byline ? `By ${a.byline}` : null, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
                   </p>
                   <h3 className="font-display text-2xl font-bold uppercase leading-tight">{a.title}</h3>
                   {a.summary && <p className="line-clamp-3 text-sm text-muted">{a.summary}</p>}

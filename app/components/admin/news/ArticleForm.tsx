@@ -1,46 +1,57 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "../../../lib/cw/browser";
 import { fromInput, slugOr, slugify, toInput } from "../../../lib/cw/admin-utils";
 import { storageUrl } from "../../../lib/cw/format";
 import { Field, Notice, inputCls } from "../../ui/auth-ui";
-import RichEditor, { type EditorValue } from "./RichEditor";
+import RichEditor, { type RichEditorHandle } from "./RichEditor";
 
 const nul = (v: string) => (v.trim() === "" ? null : v.trim());
+const LAST_AUTHOR = "cw_last_author";
 
 export default function ArticleForm({ id }: { id?: string }) {
   const sb = supabaseBrowser();
   const router = useRouter();
   const [ready, setReady] = useState(!id);
   const [cats, setCats] = useState<any[]>([]);
-  const [f, setF] = useState({ title: "", slug: "", summary: "", cover_path: "", cover_alt: "", category_id: "", status: "draft", scheduled: "" });
+  const [authors, setAuthors] = useState<{ id: string; name: string; sort_order: number }[]>([]);
+  const [f, setF] = useState({ title: "", slug: "", summary: "", cover_path: "", cover_alt: "", category_id: "", status: "draft", scheduled: "", byline: "" });
   const [slugTouched, setSlugTouched] = useState(!!id);
   const [tags, setTags] = useState("");
-  const [init, setInit] = useState<{ json?: any; html?: string }>({});
-  const bodyRef = useRef<EditorValue>({ json: null, html: "" }); // no re-render on every editor keystroke
-  const onBody = useCallback((v: EditorValue) => { bodyRef.current = v; }, []);
+  const [init, setInit] = useState<{ json?: any; html?: string; htmlMode?: boolean }>({});
+  const editorRef = useRef<RichEditorHandle>(null);
   const [newCat, setNewCat] = useState("");
+  const [newAuthor, setNewAuthor] = useState("");
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
 
   useEffect(() => {
     (async () => {
-      const { data: c } = await sb.from("news_categories").select("id,name,slug").order("name");
-      setCats(c ?? []);
-      if (!id) return;
+      const [c, au] = await Promise.all([
+        sb.from("news_categories").select("id,name,slug").order("name"),
+        sb.from("news_authors").select("id,name,sort_order").order("sort_order"),
+      ]);
+      setCats(c.data ?? []);
+      setAuthors(au.data ?? []);
+      if (!id) {
+        try {
+          const last = localStorage.getItem(LAST_AUTHOR);
+          if (last && (au.data ?? []).some((a: any) => a.name === last)) setF((p) => ({ ...p, byline: last }));
+        } catch { /* ignore */ }
+        return;
+      }
       const { data: a } = await sb.from("news_articles").select("*, news_article_tags(news_tags(name))").eq("id", id).maybeSingle();
       if (!a) return setMsg({ kind: "error", text: "Article not found." });
       setF({
         title: a.title, slug: a.slug, summary: a.summary ?? "", cover_path: a.cover_path ?? "", cover_alt: a.cover_alt ?? "",
-        category_id: a.category_id ?? "", status: a.status, scheduled: toInput(a.scheduled_at),
+        category_id: a.category_id ?? "", status: a.status, scheduled: toInput(a.scheduled_at), byline: a.byline ?? "",
       });
       setTags((a.news_article_tags ?? []).map((x: any) => (Array.isArray(x.news_tags) ? x.news_tags[0]?.name : x.news_tags?.name)).filter(Boolean).join(", "));
-      setInit({ json: a.body_json ?? undefined, html: a.body_html });
-      bodyRef.current = { json: a.body_json, html: a.body_html };
+      setInit({ json: a.body_json ?? undefined, html: a.body_html, htmlMode: !!a.body_json?.cw_html });
       setReady(true);
     })();
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,20 +77,43 @@ export default function ArticleForm({ id }: { id?: string }) {
     setNewCat("");
   }
 
+  async function addAuthor() {
+    const name = newAuthor.trim();
+    if (name.length < 2) return;
+    const exists = authors.find((a) => a.name.toLowerCase() === name.toLowerCase());
+    if (exists) { set("byline", exists.name); setNewAuthor(""); return; }
+    const { data, error } = await sb.from("news_authors")
+      .insert({ name, sort_order: Math.max(0, ...authors.map((a) => a.sort_order)) + 1 }).select("id,name,sort_order").single();
+    if (error) return setMsg({ kind: "error", text: error.message });
+    setAuthors((l) => [...l, data]);
+    set("byline", data.name);
+    setNewAuthor("");
+  }
+
+  async function removeAuthor() {
+    const a = authors.find((x) => x.name === f.byline);
+    if (!a || !confirm(`Remove “${a.name}” from the name list? Old articles keep this name.`)) return;
+    const { error } = await sb.from("news_authors").delete().eq("id", a.id);
+    if (error) return setMsg({ kind: "error", text: error.message });
+    setAuthors((l) => l.filter((x) => x.id !== a.id));
+    set("byline", "");
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
     if (f.title.trim().length < 3) return setMsg({ kind: "error", text: "The title must be at least 3 characters." });
     const slug = slugify(f.slug) || slugOr(f.title, "news");
-    const body = bodyRef.current;
-    const empty = body.html.replace(/<[^>]*>/g, "").trim().length === 0 && !body.html.includes("<img");
+    const body = editorRef.current?.getValue() ?? { json: null, html: "" };
+    const empty = body.html.replace(/<[^>]*>/g, "").trim().length === 0 && !/<(img|iframe)\b/i.test(body.html);
     if (f.status !== "draft" && empty) return setMsg({ kind: "error", text: "Write the article body before publishing." });
+    if (f.status !== "draft" && !f.byline) return setMsg({ kind: "error", text: "Choose who posted this article." });
     if (f.status === "scheduled" && !f.scheduled) return setMsg({ kind: "error", text: "Choose the publish date and time." });
 
     setBusy(true);
     const row: any = {
       title: f.title.trim(), slug, summary: nul(f.summary), cover_path: nul(f.cover_path), cover_alt: nul(f.cover_alt),
-      category_id: f.category_id || null, status: f.status,
+      category_id: f.category_id || null, status: f.status, byline: f.byline || null,
       scheduled_at: f.status === "scheduled" ? fromInput(f.scheduled) : null,
       body_json: body.json, body_html: body.html,
     };
@@ -95,6 +129,7 @@ export default function ArticleForm({ id }: { id?: string }) {
       articleId = data.id;
     }
     set("slug", slug);
+    try { if (f.byline) localStorage.setItem(LAST_AUTHOR, f.byline); } catch { /* ignore */ }
 
     const names = [...new Set(tags.split(",").map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 40))].slice(0, 10);
     await sb.from("news_article_tags").delete().eq("article_id", articleId!);
@@ -113,6 +148,7 @@ export default function ArticleForm({ id }: { id?: string }) {
   if (!ready) return <p className="text-sm text-muted">{msg ? msg.text : "Loading..."}</p>;
 
   const cover = storageUrl("news", f.cover_path);
+  const inList = authors.some((a) => a.name === f.byline);
   return (
     <form onSubmit={save} className="space-y-5">
       <Link href="/admin/news" className="text-xs font-bold uppercase tracking-widest text-gold">← News</Link>
@@ -145,6 +181,23 @@ export default function ArticleForm({ id }: { id?: string }) {
           <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category name" maxLength={60} className={inputCls} />
           <button type="button" onClick={addCategory} className="cw-btn-ghost shrink-0 px-4 text-xs font-bold uppercase">Add category</button>
         </div>
+
+        <div className="space-y-2 sm:col-span-2">
+          <Field label="Posted by" hint="Shown as “By …” on the article. Pick a name or add a new one.">
+            <select value={f.byline} className={inputCls} onChange={(e) => set("byline", e.target.value)}>
+              <option value="">Choose who posted this</option>
+              {authors.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}
+              {f.byline && !inList && <option value={f.byline}>{f.byline}</option>}
+            </select>
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <input value={newAuthor} onChange={(e) => setNewAuthor(e.target.value)} placeholder="Add a new name" maxLength={40}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAuthor(); } }} className={`${inputCls} max-w-xs`} />
+            <button type="button" onClick={addAuthor} className="cw-btn-ghost shrink-0 px-4 text-xs font-bold uppercase">Add name</button>
+            <button type="button" onClick={removeAuthor} disabled={!inList} className="cw-btn-ghost shrink-0 px-4 text-xs font-bold uppercase text-live disabled:opacity-40">Remove selected name</button>
+          </div>
+        </div>
+
         <div className="sm:col-span-2">
           <Field label="Summary" hint="Shown on cards and in search results (max 500)">
             <textarea rows={3} value={f.summary} maxLength={500} className={inputCls} onChange={(e) => set("summary", e.target.value)} />
@@ -169,7 +222,7 @@ export default function ArticleForm({ id }: { id?: string }) {
         </div>
       </div>
 
-      <RichEditor initial={init} onChange={onBody} />
+      <RichEditor ref={editorRef} initial={init} />
 
       <div className="cw-panel grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Status">
