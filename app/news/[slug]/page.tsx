@@ -12,7 +12,7 @@ export const revalidate = 60;
 async function getArticle(slug: string) {
   const sb = supabasePublic();
   const { data } = await sb.from("news_articles")
-    .select("slug,title,summary,cover_path,cover_alt,body_html,published_at,news_categories(slug,name),news_article_tags(news_tags(slug,name))")
+    .select("slug,title,summary,cover_path,cover_alt,body_html,byline,published_at,news_categories(slug,name),news_article_tags(news_tags(slug,name))")
     .eq("slug", slug).in("status", ["published", "scheduled"]).maybeSingle();
   return data as any;
 }
@@ -35,21 +35,27 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   const colorRe = [/^#[0-9a-f]{3,8}$/i, /^rgba?\([\d\s,.%]+\)$/i];
   const clean = sanitizeHtml(a.body_html ?? "", {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "h1", "h2", "h3", "h4"]),
+    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "h1", "h2", "h3", "h4", "iframe"]),
     allowedAttributes: {
       a: ["href", "target", "rel"],
-      img: ["src", "alt"],
-      mark: ["style", "data-color"],
-      span: ["style"],
-      p: ["style"], h2: ["style"], h3: ["style"], h4: ["style"],
+      img: ["src", "alt", "width", "height"],
+      iframe: ["src", "width", "height", "allowfullscreen", "frameborder", "title"],
+      td: ["colspan", "rowspan"], th: ["colspan", "rowspan"],
+      "*": ["style", "data-color"],
     },
     allowedStyles: {
       "*": {
         color: colorRe,
         "background-color": colorRe,
         "text-align": [/^(left|right|center|justify)$/],
+        "font-size": [/^\d+(\.\d+)?(px|em|rem|%)$/],
+        "font-weight": [/^(normal|bold|[1-9]00)$/],
+        "font-style": [/^(normal|italic)$/],
+        "text-decoration": [/^(none|underline|line-through)$/],
+        "line-height": [/^\d+(\.\d+)?(px|em|rem|%)?$/],
       },
     },
+    allowedIframeHostnames: ["www.youtube.com", "www.youtube-nocookie.com"],
     allowedSchemes: ["http", "https", "mailto"],
     allowedSchemesByTag: { img: ["https"] },
     transformTags: { a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer", target: "_blank" }) },
@@ -64,7 +70,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <Link href="/news" className="text-xs font-bold uppercase tracking-widest text-gold">← All news</Link>
       <header className="space-y-3">
         <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
-          {[cat?.name, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
+          {[cat?.name, a.byline ? `By ${a.byline}` : null, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
         </p>
         <h1 className="font-display text-4xl font-bold uppercase leading-tight sm:text-5xl">{a.title}</h1>
         {a.summary && <p className="text-lg text-muted">{a.summary}</p>}

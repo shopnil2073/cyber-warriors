@@ -1,6 +1,6 @@
 "use client";
 
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Mark, mergeAttributes, type ChainedCommands } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -12,6 +12,7 @@ import { supabaseBrowser } from "../../../lib/cw/browser";
 import { storageUrl } from "../../../lib/cw/format";
 
 export type EditorValue = { json: any; html: string };
+export type RichEditorHandle = { getValue: () => EditorValue };
 
 // inline text colour (span with a colour style)
 const TextColor = Mark.create({
@@ -52,6 +53,20 @@ const ALIGNS = [
   { id: "right", label: "Align right" },
   { id: "justify", label: "Justify" },
 ];
+
+// HTML that the visual editor cannot keep
+const LOSSY = /<(table|iframe|video|audio|div|section|article|figure|form|style|script|svg|button|input)\b/i;
+const pretty = (h: string) => h.replace(/(<\/(?:p|h[1-6]|ul|ol|li|blockquote|pre)>|<hr\s*\/?>)/gi, "$1\n").trim();
+
+const previewDoc = (html: string) =>
+  `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:20px;font:16px/1.75 system-ui,sans-serif;color:#e5e7eb;background:#0b0b0d}
+h2{font-size:1.6rem}h3{font-size:1.3rem}h4{font-size:1.1rem}a{color:#d4af37}img{max-width:100%;height:auto}
+blockquote{border-left:3px solid #d4af37;margin:1rem 0;padding-left:1rem;opacity:.85}
+pre{background:#1a1a1f;padding:12px;overflow:auto}code{background:#1a1a1f;padding:.1em .35em}
+hr{border:0;border-top:1px solid #444}mark{color:#111;padding:0 .15em}
+table{border-collapse:collapse}td,th{border:1px solid #444;padding:6px 10px}
+</style></head><body>${html}</body></html>`;
 
 function Pop({ label, title, active, children }: { label: React.ReactNode; title: string; active?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -201,25 +216,99 @@ function Toolbar({ editor }: { editor: NonNullable<ReturnType<typeof useEditor>>
   );
 }
 
-function RichEditorInner({ initial, onChange }: { initial?: { json?: any; html?: string }; onChange: (v: EditorValue) => void }) {
-  const cb = useRef(onChange);
-  cb.current = onChange;
+type Initial = { json?: any; html?: string; htmlMode?: boolean };
+type View = "visual" | "html" | "preview";
+
+const RichEditorInner = forwardRef<RichEditorHandle, { initial?: Initial }>(function RichEditorInner({ initial }, ref) {
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     extensions: EXTENSIONS,
     content: initial?.json ?? initial?.html ?? "",
     editorProps: EDITOR_PROPS,
-    onUpdate: ({ editor: e }) => cb.current({ json: e.getJSON(), html: e.getHTML() }),
   });
+
+  const startHtml = !!initial?.htmlMode;
+  const [view, setView] = useState<View>(startHtml ? "html" : "visual");
+  const [src, setSrc] = useState<"visual" | "html">(startHtml ? "html" : "visual"); // which side holds the latest content
+  const [htmlText, setHtmlText] = useState(startHtml ? initial?.html ?? "" : "");
+  const live = useRef({ src, htmlText });
+  live.current = { src, htmlText };
+
+  useImperativeHandle(ref, () => ({
+    getValue: () => {
+      const { src: s, htmlText: h } = live.current;
+      if (!editor) return { json: null, html: h };
+      if (s === "html") {
+        // keep the raw HTML as written; the JSON is only a re-editing copy and is flagged
+        editor.commands.setContent(h, { emitUpdate: false });
+        return { json: { ...editor.getJSON(), cw_html: true }, html: h };
+      }
+      return { json: editor.getJSON(), html: editor.getHTML() };
+    },
+  }), [editor]);
+
+  function go(target: View) {
+    if (!editor || target === view) return;
+    if (target === "visual" && src === "html") {
+      if (LOSSY.test(htmlText) && !window.confirm("Visual mode supports only basic formatting. Tables, embeds and other custom HTML will be removed if you switch. Continue?")) return;
+      editor.commands.setContent(htmlText, { emitUpdate: false });
+      setSrc("visual");
+    }
+    if (target === "html" && src === "visual") {
+      setHtmlText(pretty(editor.getHTML()));
+      setSrc("html");
+    }
+    setView(target);
+  }
+
   if (!editor) return null;
+
+  const tab = (id: View, label: string) => (
+    <button key={id} type="button" onClick={() => go(id)}
+      className={`px-4 py-2 text-xs font-bold uppercase tracking-wider ${view === id ? "cw-btn-gold" : "cw-btn-ghost"}`}>
+      {label}
+    </button>
+  );
+  const previewHtml = view === "preview" ? (src === "html" ? htmlText : editor.getHTML()) : "";
+
   return (
     <div className="cw-panel">
-      <Toolbar editor={editor} />
-      <EditorContent editor={editor} />
+      <div className="flex flex-wrap items-center gap-2 border-b border-current/10 p-2">
+        {tab("visual", "Visual")}
+        {tab("html", "HTML")}
+        {tab("preview", "Preview")}
+        <span className="ml-auto hidden text-[11px] text-muted sm:block">
+          {view === "html" ? "Write HTML here. It shows as a normal post, not as code." : view === "preview" ? "Preview (the live page applies the site design)" : ""}
+        </span>
+      </div>
+
+      <div className={view === "visual" ? "" : "hidden"}>
+        <Toolbar editor={editor} />
+        <EditorContent editor={editor} />
+      </div>
+
+      {view === "html" && (
+        <div className="space-y-2 p-2">
+          <textarea
+            value={htmlText}
+            onChange={(e) => { setHtmlText(e.target.value); setSrc("html"); }}
+            spellCheck={false}
+            placeholder={"<h2>Heading</h2>\n<p>Your text with <strong>bold</strong> and <a href=\"https://example.com\">a link</a>.</p>"}
+            className="min-h-[420px] w-full resize-y bg-elevated p-3 font-mono text-[13px] leading-relaxed text-ink shadow-[inset_0_0_0_1px_var(--line)] outline-none"
+          />
+          <p className="text-[11px] text-muted">
+            Allowed on the live page: headings, paragraphs, links, https images, lists, quotes, code, tables, colors, alignment and YouTube embeds. Scripts and other unsafe tags are removed automatically.
+          </p>
+        </div>
+      )}
+
+      {view === "preview" && (
+        <iframe title="Preview" sandbox="" srcDoc={previewDoc(previewHtml)} className="h-[560px] w-full border-0 bg-black" />
+      )}
     </div>
   );
-}
+});
 
 const RichEditor = memo(RichEditorInner);
 export default RichEditor;
