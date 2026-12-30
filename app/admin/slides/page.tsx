@@ -95,7 +95,7 @@ export default function AdminSlides() {
   return (
     <div className="space-y-4">
       <SectionTitle title="Home slides" />
-      <p className="text-xs text-muted">Up to 9 slides. Best size: 1600 × 600 px (wide). JPG, PNG or WebP, max 8 MB. Only enabled slides appear on the home page.</p>
+      <p className="text-xs text-muted">Up to 9 slides. Best size: 1600 × 900 px (16:9). Keep the important part in the middle. On phones the whole image is shown. JPG, PNG or WebP, max 8 MB. Only enabled slides appear on the home page.</p>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { add(e.target.files?.[0]); e.target.value = ""; }}
         className="block text-sm text-muted file:mr-3 file:border-0 file:bg-elevated file:px-3 file:py-2 file:font-bold file:text-gold" />
