@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { supabaseBrowser } from "../../lib/cw/browser";
 import { Field, Notice, inputCls } from "../ui/auth-ui";
 
@@ -38,6 +38,14 @@ export function ResultForm({
 }: { m: any; userId: string; players: SidePlayers; evidenceRequired: boolean; onDone: () => void }) {
   const [s, setS] = useState({ ra: "", rb: "", ea: "", eb: "", pa: "", pb: "", note: "", motm: "" });
   const [goals, setGoals] = useState<Record<string, string>>({});
+  const [fb, setFb] = useState("");
+  const [groupUrl, setGroupUrl] = useState<string | null>(null);
+  // Duo, 4-Man, 6-Man, Bid: always. Solo: knockout rounds only (the database enforces the same rule)
+  const needFb = m.format ? m.format !== "solo" || m.stage === "knockout" : m.stage === "knockout";
+  useEffect(() => {
+    supabaseBrowser().from("site_settings").select("value").eq("key", "social_links").maybeSingle()
+      .then(({ data }) => setGroupUrl(data?.value?.facebook_group ?? null));
+  }, []);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,11 +75,14 @@ export function ResultForm({
         return setError(`Player goals must add up to the team score (${totalA} – ${totalB}).`);
     }
     if (evidenceRequired && files.length === 0) return setError("Screenshot evidence is required.");
+    const link = fb.trim();
+    if (needFb && !link) return setError("Paste the Facebook group post link where you posted the screenshot.");
+    if (link && !/^https:\/\/(www\.|m\.|web\.|mbasic\.)?(facebook|fb)\.com\/\S+$/i.test(link)) return setError("Enter a valid Facebook post link (https://www.facebook.com/...).");
 
     setBusy(true);
     try {
       const evidence = files.length ? await uploadEvidence(m.match_id, userId, files) : [];
-      const { error: err } = await supabaseBrowser().rpc("submit_result", {
+      const { error: err } = await supabaseBrowser().rpc("submit_result_fb", {
         p_match_id: m.match_id,
         p_reg_a: ra, p_reg_b: rb,
         p_et_a: showEt ? ea : null, p_et_b: showEt ? eb : null,
@@ -80,6 +91,7 @@ export function ResultForm({
         p_player_goals: playerGoals,
         p_evidence: evidence,
         p_note: s.note.trim() || null,
+        p_fb_link: fb.trim() || null,
       });
       if (err) throw err;
       onDone();
@@ -125,6 +137,12 @@ export function ResultForm({
         </select>
       </Field>
       <EvidencePicker onPick={setFiles} required={evidenceRequired} />
+      <Field label="Facebook group post link" required={needFb} hint="Post your result screenshot in the club Facebook group, then paste the link of that post here.">
+        <input value={fb} onChange={(e) => setFb(e.target.value)} placeholder="https://www.facebook.com/groups/..." maxLength={500} className={inputCls} />
+      </Field>
+      {groupUrl && (
+        <a href={groupUrl} target="_blank" rel="noopener noreferrer" className="cw-btn-ghost inline-block px-4 py-2 text-xs font-bold uppercase">Open the Facebook group ↗</a>
+      )}
       <Field label="Note (optional)"><input value={s.note} onChange={set("note")} maxLength={500} className={inputCls} /></Field>
       <button type="submit" disabled={busy} className="cw-btn-gold w-full py-2.5 text-sm font-bold uppercase disabled:opacity-60">
         {busy ? "Submitting..." : "Submit for approval"}
