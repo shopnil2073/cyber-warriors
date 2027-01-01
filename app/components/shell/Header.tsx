@@ -6,6 +6,7 @@ import { useAuth } from "@/providers";
 import ThemeSwitch from "./ThemeSwitch";
 import AccountMenu from "./AccountMenu";
 import HamburgerMenu from "./HamburgerMenu";
+import BackButton from "./BackButton";
 import Logo from "../ui/Logo";
 
 export default function Header() {
@@ -30,6 +31,7 @@ export default function Header() {
             <Link href="/sign-in" className="cw-btn-gold">Sign In</Link>
           )}
           <HamburgerMenu />
+          <BackButton />
         </div>
       </div>
     </header>

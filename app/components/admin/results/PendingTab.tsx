@@ -86,6 +86,12 @@ export default function PendingTab() {
             )}
             {s.note && <p className="text-xs italic text-muted">“{s.note}”</p>}
             <EvidenceLinks paths={s.evidence_paths ?? []} />
+            {s.fb_post_url ? (
+              <a href={s.fb_post_url} target="_blank" rel="noopener noreferrer"
+                className="inline-block text-xs font-bold uppercase text-gold underline">Open the Facebook post ↗</a>
+            ) : (
+              <span className="text-xs text-muted">No Facebook link (not required for this match)</span>
+            )}
 
             {editing === s.id ? (
               <ResultEditor
