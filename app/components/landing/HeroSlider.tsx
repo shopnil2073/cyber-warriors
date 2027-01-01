@@ -6,33 +6,62 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { storageUrl } from "../../lib/cw/format";
 import Logo from "../ui/Logo";
 
-type Slide = { id: string; image_path: string; title: string | null; subtitle: string | null; link_url: string | null };
+type Slide = {
+  id: string; image_path: string; mobile_image_path: string | null;
+  title: string | null; subtitle: string | null; link_url: string | null;
+};
 
-function useWide() {
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 640px)");
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return wide;
+const INTERVAL = 4000; // auto change every 4 seconds, then repeat from the first
+const FADE = 0.8;
+
+// <picture> picks the phone image below 640px and the desktop image above it (no flicker)
+function Art({ s }: { s: Slide }) {
+  const desk = storageUrl("hero", s.image_path);
+  const mob = storageUrl("hero", s.mobile_image_path);
+  if (!desk) return null;
+  return (
+    <>
+      {/* soft full-colour fill for any empty edges (never black bars) */}
+      <picture>
+        {mob && <source media="(max-width: 639px)" srcSet={mob} />}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={desk} alt="" aria-hidden="true"
+          className={`absolute inset-0 h-full w-full scale-110 object-cover blur-2xl ${mob ? "max-sm:hidden" : ""}`} />
+      </picture>
+      <picture>
+        {mob && <source media="(max-width: 639px)" srcSet={mob} />}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={desk} alt={s.title ?? ""}
+          className={`absolute inset-0 h-full w-full ${mob ? "max-sm:object-cover sm:object-contain" : "object-contain"}`} />
+      </picture>
+    </>
+  );
 }
 
 export default function HeroSlider({ slides }: { slides: Slide[] }) {
   const reduce = useReducedMotion();
-  const wide = useWide();
-  const [i, setI] = useState(0);
+  const [st, setSt] = useState({ i: 0, t: 0 });
   const [paused, setPaused] = useState(false);
   const touchX = useRef<number | null>(null);
   const n = slides.length;
 
+  const step = (d: number) => setSt((p) => ({ i: (p.i + d + n) % n, t: p.t + 1 }));
+
   useEffect(() => {
     if (n < 2 || paused) return;
-    const t = setInterval(() => setI((v) => (v + 1) % n), 6000);
+    const t = setInterval(() => setSt((p) => ({ i: (p.i + 1) % n, t: p.t + 1 })), INTERVAL);
     return () => clearInterval(t);
   }, [n, paused]);
+
+  // preload the next slide so the change is instant
+  useEffect(() => {
+    if (n < 2) return;
+    const nx = slides[(st.i + 1) % n];
+    [nx.image_path, nx.mobile_image_path].forEach((p) => {
+      const u = storageUrl("hero", p);
+      if (u) { const im = new window.Image(); im.src = u; }
+    });
+  }, [st.i, n, slides]);
 
   if (n === 0) {
     return (
@@ -50,9 +79,8 @@ export default function HeroSlider({ slides }: { slides: Slide[] }) {
     );
   }
 
-  const go = (d: number) => setI((v) => (v + d + n) % n);
-  const s = slides[i];
-  const url = storageUrl("hero", s.image_path);
+  const s = slides[st.i];
+  const hasCaption = !!(s.title || s.subtitle);
 
   const withLink = (node: React.ReactNode) =>
     s.link_url ? (
@@ -72,39 +100,29 @@ export default function HeroSlider({ slides }: { slides: Slide[] }) {
         setPaused(false);
         if (x0 == null) return;
         const dx = e.changedTouches[0].clientX - x0;
-        if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1);
+        if (Math.abs(dx) > 45) step(dx < 0 ? 1 : -1);
       }}
     >
-      {/* phone: full image in a 16:9 box · desktop: tall cropped banner */}
-      <div className="relative aspect-[16/9] overflow-hidden bg-black sm:aspect-auto sm:h-[46vh] sm:max-h-[540px] sm:min-h-[300px]">
+      {/* phone: square (1:1) · laptop/tablet: 16:9 */}
+      <div className="relative aspect-square overflow-hidden bg-surface sm:aspect-video">
         <AnimatePresence initial={false}>
           <motion.div
-            key={s.id}
+            key={`${s.id}-${st.t}`}
             className="absolute inset-0"
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            transition={{ duration: reduce ? 0 : 0.9 }}
+            style={{ zIndex: st.t }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            /* the old slide stays fully visible until the new one is on top, so the picture never dims */
+            exit={{ opacity: 1, transition: { duration: reduce ? 0 : FADE } }}
+            transition={{ duration: reduce ? 0 : FADE }}
           >
-            {url && (
-              <>
-                {/* blurred copy fills the sides on phones */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl sm:hidden" />
-                <motion.img
-                  src={url} alt={s.title ?? ""}
-                  className="absolute inset-0 h-full w-full object-contain sm:object-cover"
-                  initial={{ scale: 1 }}
-                  animate={{ scale: wide && !reduce ? 1.06 : 1 }}
-                  transition={{ duration: 8, ease: "linear" }}
-                />
-              </>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-            {(s.title || s.subtitle) && (
-              <div className="absolute inset-x-0 bottom-0 px-3 pb-6 pt-8 text-white sm:p-8 sm:pb-14">
+            <Art s={s} />
+            {hasCaption && (
+              <div className="absolute inset-x-0 bottom-0 hidden bg-gradient-to-t from-black/75 via-black/30 to-transparent p-8 pb-14 text-white sm:block">
                 {withLink(
                   <>
-                    {s.title && <h2 className="font-display text-lg font-bold uppercase leading-tight drop-shadow sm:text-5xl">{s.title}</h2>}
-                    {s.subtitle && <p className="mt-0.5 line-clamp-2 max-w-xl text-[11px] leading-snug text-white/90 drop-shadow sm:mt-1 sm:line-clamp-none sm:text-base sm:text-white/80">{s.subtitle}</p>}
+                    {s.title && <h2 className="font-display text-5xl font-bold uppercase">{s.title}</h2>}
+                    {s.subtitle && <p className="mt-1 max-w-xl text-base text-white/85">{s.subtitle}</p>}
                   </>
                 )}
               </div>
@@ -113,20 +131,33 @@ export default function HeroSlider({ slides }: { slides: Slide[] }) {
         </AnimatePresence>
 
         {n > 1 && (
-          <>
-            <button aria-label="Previous slide" onClick={() => go(-1)}
-              className="absolute left-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center bg-black/50 text-white hover:bg-black/70 sm:left-2 sm:h-9 sm:w-9">‹</button>
-            <button aria-label="Next slide" onClick={() => go(1)}
-              className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center bg-black/50 text-white hover:bg-black/70 sm:right-2 sm:h-9 sm:w-9">›</button>
-            <div className="absolute inset-x-0 bottom-2 flex justify-center gap-2 sm:bottom-4">
+          <div className="absolute inset-0 z-[100] pointer-events-none">
+            <button aria-label="Previous slide" onClick={() => step(-1)}
+              className="pointer-events-auto absolute left-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center bg-black/40 text-white hover:bg-black/70 sm:left-2">‹</button>
+            <button aria-label="Next slide" onClick={() => step(1)}
+              className="pointer-events-auto absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center bg-black/40 text-white hover:bg-black/70 sm:right-2">›</button>
+            <div className="pointer-events-auto absolute inset-x-0 bottom-2 flex justify-center gap-2 sm:bottom-4">
               {slides.map((x, k) => (
-                <button key={x.id} aria-label={`Slide ${k + 1}`} onClick={() => setI(k)}
-                  className={`h-1.5 transition-all ${k === i ? "w-8 bg-[#d4af37]" : "w-4 bg-white/50"}`} />
+                <button key={x.id} aria-label={`Slide ${k + 1}`}
+                  onClick={() => setSt((p) => ({ i: k, t: p.t + 1 }))}
+                  className={`h-1.5 shadow transition-all ${k === st.i ? "w-8 bg-[#d4af37]" : "w-4 bg-white/70"}`} />
               ))}
             </div>
-          </>
+          </div>
         )}
       </div>
+
+      {/* phone only: caption below the picture, so the picture is never covered */}
+      {hasCaption && (
+        <div className="border-b border-line bg-surface px-4 py-3 sm:hidden">
+          {withLink(
+            <>
+              {s.title && <h2 className="font-display text-2xl font-bold uppercase leading-tight">{s.title}</h2>}
+              {s.subtitle && <p className="mt-0.5 text-sm text-muted">{s.subtitle}</p>}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -13,7 +13,7 @@ export const revalidate = 60;
 export default async function HomePage() {
   const sb = supabasePublic();
   const [slides, news, top, scorers, upcoming, players, tournaments, played] = await Promise.all([
-    sb.from("hero_slides").select("id,image_path,title,subtitle,link_url").eq("is_enabled", true).order("sort_order").order("created_at"),
+    sb.from("hero_slides").select("id,image_path,mobile_image_path,title,subtitle,link_url").eq("is_enabled", true).order("sort_order").order("created_at"),
     sb.from("news_articles").select("slug,title,summary,cover_path,published_at,news_categories(name)")
       .in("status", ["published", "scheduled"]).order("published_at", { ascending: false, nullsFirst: false }).limit(12),
     sb.from("ranking_view").select("*").gt("matches", 0).order("rank_rating").limit(10),
