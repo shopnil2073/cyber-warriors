@@ -36,7 +36,10 @@ export default function AdminNews() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <SectionTitle title="News" />
-        <Link href="/admin/news/new" className="cw-btn-gold mb-4 px-4 py-2 text-xs font-bold uppercase tracking-wider">+ New article</Link>
+        <div className="mb-4 flex gap-2">
+          <Link href="/admin/news/analytics" className="cw-btn-ghost px-4 py-2 text-xs font-bold uppercase tracking-wider">Analytics</Link>
+          <Link href="/admin/news/new" className="cw-btn-gold px-4 py-2 text-xs font-bold uppercase tracking-wider">+ New article</Link>
+        </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {["all", "draft", "published", "scheduled", "unpublished"].map((s) => (

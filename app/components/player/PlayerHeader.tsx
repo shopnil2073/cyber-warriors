@@ -2,7 +2,7 @@ import React from "react";
 import Avatar from "../ui/Avatar";
 
 export default function PlayerHeader({ p, contact, actions }: { p: any; contact?: any; actions?: React.ReactNode }) {
-  const wa = contact?.whatsapp ? `https://wa.me/${String(contact.whatsapp).replace(/\D/g, "")}` : null;
+  const wa = contact?.whatsapp ? `https://wa.me/${String(contact.whatsapp).replace(/\D/g, "").replace(/^8800/, "880")}` : null;
   const links = [
     contact?.facebook_url ? { href: contact.facebook_url as string, label: "Facebook" } : null,
     wa ? { href: wa, label: "WhatsApp" } : null,
