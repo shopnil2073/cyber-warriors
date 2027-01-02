@@ -6,13 +6,14 @@ import sanitizeHtml from "sanitize-html";
 import { supabasePublic } from "../../lib/cw/public";
 import { fmtDate, storageUrl } from "../../lib/cw/format";
 import { Badge } from "../../components/ui/Section";
+import ViewCount from "../../components/news/ViewCount";
 
 export const revalidate = 60;
 
 async function getArticle(slug: string) {
   const sb = supabasePublic();
   const { data } = await sb.from("news_articles")
-    .select("slug,title,summary,cover_path,cover_alt,body_html,byline,published_at,news_categories(slug,name),news_article_tags(news_tags(slug,name))")
+    .select("id,slug,title,summary,cover_path,cover_alt,body_html,byline,published_at,news_categories(slug,name),news_article_tags(news_tags(slug,name))")
     .eq("slug", slug).in("status", ["published", "scheduled"]).maybeSingle();
   return data as any;
 }
@@ -29,6 +30,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   if (!a) notFound();
 
   const sb = supabasePublic();
+  const { data: vs } = await sb.from("news_article_stats").select("views").eq("article_id", a.id).maybeSingle();
   const { data: more } = await sb.from("news_articles").select("slug,title,published_at")
     .in("status", ["published", "scheduled"]).neq("slug", slug)
     .order("published_at", { ascending: false, nullsFirst: false }).limit(3);
@@ -72,6 +74,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
           {[cat?.name, a.byline ? `By ${a.byline}` : null, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
         </p>
+        <ViewCount id={a.id} initial={Number(vs?.views ?? 0)} track />
         <h1 className="font-display text-4xl font-bold uppercase leading-tight sm:text-5xl">{a.title}</h1>
         {a.summary && <p className="text-lg text-muted">{a.summary}</p>}
       </header>

@@ -77,6 +77,7 @@ export default function HamburgerMenu() {
     if (can("tournaments")) admin.push({ label: "Tournaments", href: "/admin/tournaments", icon: "trophy" });
     if (can("results")) admin.push({ label: "Results", href: "/admin/results", icon: "check" });
     if (can("news")) admin.push({ label: "News Management", href: "/admin/news", icon: "pen" });
+    if (can("news")) admin.push({ label: "News Analytics", href: "/admin/news/analytics", icon: "chart" });
     if (can("players")) admin.push({ label: "Players", href: "/admin/players", icon: "user" });
     if (can("dashboard")) {
       admin.push({ label: "Home Slides", href: "/admin/slides", icon: "home" });

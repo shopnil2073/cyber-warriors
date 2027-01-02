@@ -3,6 +3,7 @@ import Link from "next/link";
 import { supabasePublic } from "../lib/cw/public";
 import { fmtDate, storageUrl } from "../lib/cw/format";
 import { EmptyState, SectionTitle } from "../components/ui/Section";
+import ViewBadge from "../components/news/ViewBadge";
 
 export const metadata = { title: "News" };
 export const revalidate = 60;
@@ -15,7 +16,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   const { data: pp } = await sb.from("site_settings").select("value").eq("key", "news_per_page").maybeSingle();
   const PER_PAGE = Math.min(48, Math.max(4, Number(pp?.value) || 12));
 
-  const cols = "slug,title,summary,cover_path,published_at,byline," + (cat ? "news_categories!inner(slug,name)" : "news_categories(slug,name)");
+  const cols = "id,slug,title,summary,cover_path,published_at,byline," + (cat ? "news_categories!inner(slug,name)" : "news_categories(slug,name)");
   let q = sb.from("news_articles").select(cols, { count: "exact" })
     .in("status", ["published", "scheduled"])
     .order("published_at", { ascending: false, nullsFirst: false })
@@ -24,6 +25,10 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
 
   const [{ data, count }, cats] = await Promise.all([q, sb.from("news_categories").select("slug,name").order("name")]);
   const items = (data ?? []) as any[];
+  const { data: vs } = items.length
+    ? await sb.from("news_article_stats").select("article_id,views").in("article_id", items.map((a) => a.id))
+    : { data: [] as any[] };
+  const views = new Map<string, number>((vs ?? []).map((v: any) => [v.article_id, Number(v.views)]));
   const pages = Math.max(1, Math.ceil((count ?? 0) / PER_PAGE));
   const href = (p: number, c?: string) => {
     const u = new URLSearchParams();
@@ -63,6 +68,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
                   <p className="text-[11px] font-bold uppercase tracking-widest text-gold">
                     {[c?.name, a.byline ? `By ${a.byline}` : null, a.published_at ? fmtDate(a.published_at) : null].filter(Boolean).join(" · ")}
                   </p>
+                  <ViewBadge n={views.get(a.id) ?? 0} />
                   <h3 className="font-display text-2xl font-bold uppercase leading-tight">{a.title}</h3>
                   {a.summary && <p className="line-clamp-3 text-sm text-muted">{a.summary}</p>}
                 </div>
